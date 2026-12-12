@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Solve step-reduced MD4 compression preimages at N = 32, 33, or 35 steps.
+
+Uses the standalone portable C11 word-sweep solvers under ``solver/`` and
+independently verifies every recovered 64-byte block against ``verify.py``
+(including N+-1 step and 1-bit-flip negative controls).
+
+Target convention: ``physical_no_feedforward`` (standard MD4 IV, raw 64-byte
+block, little-endian (A, B, C, D) output after N steps).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import verify
+
+ROOT = Path(__file__).resolve().parent
+SOLVER_DIR = ROOT / "solver"
+BINARY = SOLVER_DIR / "md4_solve"
+
+
+def ensure_binary(force_build: bool = False) -> Path:
+    if force_build or not BINARY.exists():
+        make_exe = shutil.which("make")
+        if make_exe:
+            cmd = [make_exe, "-C", str(SOLVER_DIR)]
+            if force_build:
+                cmd.extend(["clean", "all"])
+            else:
+                cmd.append("all")
+        else:
+            cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+            if not cc:
+                raise RuntimeError("No C compiler or 'make' found in PATH")
+            srcs = [
+                str(SOLVER_DIR / name)
+                for name in ("main.c", "md4_ref.c", "solver_n32.c", "solver_n33.c", "solver_n35.c")
+            ]
+            cmd = [cc, "-O3", "-Wall", "-Wextra", "-Wpedantic", "-std=c11", "-pthread", *srcs, "-o", str(BINARY)]
+        subprocess.run(cmd, check=True)
+    return BINARY
+
+
+def normalize_hex(value: str, expected_len: int, label: str) -> str:
+    cleaned = value.strip().lower()
+    if cleaned.startswith("0x"):
+        cleaned = cleaned[2:]
+    if len(cleaned) != expected_len:
+        raise ValueError(f"{label} must be {expected_len} hex chars, got {len(cleaned)}")
+    bytes.fromhex(cleaned)
+    return cleaned
+
+
+def verify_hit(block_hex: str, steps: int, target_hex: str, iv_words: tuple[int, int, int, int]) -> dict[str, object]:
+    block = bytes.fromhex(block_hex)
+    if len(block) != 64:
+        raise AssertionError(f"expected 64-byte block, got {len(block)}")
+    out = verify.md4_compress_physical(block, steps, cv=iv_words, feed_forward=False).hex()
+    if out != target_hex:
+        raise AssertionError(f"reference mismatch at steps={steps}: got {out}, expected {target_hex}")
+
+    flipped = bytes([block[0] ^ 1]) + block[1:]
+    neg_bit = verify.md4_compress_physical(flipped, steps, cv=iv_words, feed_forward=False).hex() == target_hex
+    neg_minus = verify.md4_compress_physical(block, steps - 1, cv=iv_words, feed_forward=False).hex() == target_hex
+    neg_plus = verify.md4_compress_physical(block, steps + 1, cv=iv_words, feed_forward=False).hex() == target_hex
+    if neg_bit or neg_minus or neg_plus:
+        raise AssertionError(f"negative control failed (bit={neg_bit}, N-1={neg_minus}, N+1={neg_plus})")
+    return {"block_hex": block_hex, "output_hex": out, "verified": True, "negative_controls": "ok"}
+
+
+def main() -> int:
+    default_threads = os.cpu_count() or 1
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("target_pos", nargs="?", help="128-bit target digest (32 hex chars, little-endian)")
+    ap.add_argument("--steps", type=int, choices=(32, 33, 35), help="step count (32, 33, or 35)")
+    ap.add_argument("--target", dest="target_opt", help="128-bit target digest (32 hex chars)")
+    ap.add_argument("--threads", type=int, default=default_threads,
+                    help=f"worker threads (default: {default_threads})")
+    ap.add_argument("--seed", type=int, default=0, help="sweep offset / fallback anchor seed (default: 0)")
+    ap.add_argument("--anchor", help="N35 Q26 anchor constant (32-bit hex, default: 0x729b05a0)")
+    ap.add_argument("--max-anchors", type=int, default=16,
+                    help="N35 max anchors to try when --anchor is omitted (default: 16)")
+    ap.add_argument("--all", action="store_true", help="sweep entire 2^32 domain instead of stopping on 1st hit")
+    ap.add_argument("--iv", help="custom 128-bit IV (32 hex chars, default: standard MD4 IV)")
+    ap.add_argument("--build", action="store_true", help="rebuild solver binary before running")
+    ap.add_argument("--json", action="store_true", help="emit JSON summary")
+    ap.add_argument("--self-test", action="store_true", help="run C + Python reference self-tests")
+    args = ap.parse_args()
+
+    binary = ensure_binary(force_build=args.build)
+
+    if args.self_test:
+        verify.self_test()
+        subprocess.run([str(binary), "--self-test"], check=True)
+        if args.steps is None and args.target_pos is None and args.target_opt is None:
+            return 0
+
+    if args.target_pos and args.target_opt:
+        ap.error("pass target either positionally or via --target, not both")
+    target_raw = args.target_opt or args.target_pos
+    if args.steps is None or not target_raw:
+        ap.error("--steps {32,33,35} and target_hex are required")
+
+    target_hex = normalize_hex(target_raw, 32, "target")
+    iv_words = verify.IV
+    iv_hex = None
+    if args.iv:
+        iv_hex = normalize_hex(args.iv, 32, "iv")
+        iv_words = struct.unpack("<4I", bytes.fromhex(iv_hex))
+
+    cmd = [
+        str(binary),
+        "--steps", str(args.steps),
+        "--target", target_hex,
+        "--threads", str(args.threads),
+        "--seed", str(args.seed),
+        "--json",
+    ]
+    if args.all:
+        cmd.append("--all")
+    if iv_hex:
+        cmd.extend(["--iv", iv_hex])
+    if args.anchor is not None:
+        cmd.extend(["--anchor", args.anchor])
+    elif args.steps == 35:
+        cmd.extend(["--max-anchors", str(args.max_anchors)])
+
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode not in (0, 1):
+        sys.stderr.write(proc.stderr)
+        return proc.returncode
+
+    hits = []
+    summary = None
+    for line in proc.stdout.splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        if rec.get("type") == "hit":
+            checked = verify_hit(rec["block_hex"], args.steps, target_hex, iv_words)
+            entry = {**rec, **checked}
+            hits.append(entry)
+        elif rec.get("type") == "summary":
+            summary = rec
+
+    if args.json:
+        print(json.dumps({"steps": args.steps, "target_hex": target_hex,
+                          "hits": hits, "summary": summary}, indent=2))
+    else:
+        for idx, h in enumerate(hits):
+            extra = f" anchor={h['anchor']}" if "anchor" in h else ""
+            print(f"[{idx}] steps={args.steps} q27={h['q27']}{extra} verified=True "
+                  f"neg(N+-1,1bit)=OK\n    block={h['block_hex']}")
+        if summary:
+            rate_m = summary["rate"] / 1e6
+            print(f"done: steps={args.steps} threads={summary['threads']} hits={summary['hits']} "
+                  f"evals={summary['evals']} seconds={summary['seconds']:.4f} rate={rate_m:.2f}M/s")
+
+    return 0 if hits else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

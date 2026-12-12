@@ -3,3 +3,5 @@ __pycache__/
 *.swp
 .env
 *.tmp
+solver/*.o
+solver/md4_solve

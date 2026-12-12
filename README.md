@@ -33,8 +33,19 @@ no padding, no feed-forward, physical `(A, B, C, D)` register order (see
 
 Notes on runtime and reproducibility:
 - Original discovery runs (2026-09-27, 1 thread on Intel Xeon E5-2650 v2): N32 11.9–12.2 s per target (full $2^{32}$ domain), N33 20.87 s, N34 3.52 s SAT (0.42 s encode), N35 27.52 s (full $2^{32}$ domain).
-- Local reproduction on Apple Silicon (1 thread): N32 6.7–7.1 s per target, N33 17.9 s, N34 48.2 s (CaDiCaL 1.5.3), N35 28.5 s.
+- Local reproduction on Apple Silicon (1 thread, original generated C): N32 6.7–7.1 s per target, N33 17.9 s, N34 48.2 s (CaDiCaL 1.5.3), N35 28.5 s.
+- Portable C11 solvers in [`solver/`](solver/) on Apple M1 Max (full $2^{32}$ domain): N32 4.38 s (1T) / 0.70 s (10T), N33 7.39 s (1T) / 1.40 s (10T), N35 11.65 s (1T) / 2.14 s (10T); see [`logs/BENCHMARKS.md`](logs/BENCHMARKS.md).
 - Every block for N17–N31 is bytewise distinct from the `seed=20260830` source block used to generate its target. Targets for N32–N35 were drawn directly as uniform 128-bit integers without a source block.
+
+## Standalone C11 Solvers (N32, N33, N35)
+
+[`solve.py`](solve.py) compiles [`solver/`](solver/) automatically (`-O3 -Wall -Wextra -Wpedantic -std=c11 -pthread`, zero external dependencies) and verifies every recovered block against [`verify.py`](verify.py) (including `N ± 1` and 1-bit-flip negative controls):
+
+```bash
+python3 solve.py --steps 32 3758cdda792621e95566ba7ee1d2ca9c
+python3 solve.py --steps 33 9aa0e6df37a5442955216c1136adf830
+python3 solve.py --steps 35 3654c3f2f541d348b892b58fafbd8b52
+```
 
 ### Padded full hash (`md4-padded`, 35 steps)
 
@@ -72,6 +83,9 @@ declared convention.
 ## Files
 
 - [`verify.py`](verify.py) — zero-dependency RFC 1320 MD4 verifier + negative controls
+- [`solve.py`](solve.py) — CLI wrapper for the standalone N32/N33/N35 C11 solvers with reference verification
+- [`solver/`](solver/) — standalone portable C11 word-sweep solvers (`Makefile`, `main.c`, `md4_ref.c`, `solver_n{32,33,35}.c`)
+- [`logs/BENCHMARKS.md`](logs/BENCHMARKS.md) — reproducible timings, throughput, and algebraic summary
 - [`preimages.json`](preimages.json) — 27 verified compression-function preimages (N17–N35)
 - [`padded_preimages.json`](padded_preimages.json) — 1 verified 119-byte padded N35 preimage
 - [`genomes/`](genomes/) — binding genomes for N32–N35 compression

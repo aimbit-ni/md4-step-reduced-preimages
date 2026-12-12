@@ -157,10 +157,13 @@ def main() -> int:
 
     self_test()
 
-    if args.block or args.message:
+    if args.block is not None and args.message is not None:
+        ap.error("pass either --block or --message, not both")
+
+    if args.block is not None or args.message is not None:
         if args.steps is None or args.target is None:
             ap.error("--block / --message require --steps and --target")
-        if args.block:
+        if args.block is not None:
             conv = args.convention or "physical_no_feedforward"
             raw = bytes.fromhex(args.block)
             if conv == "physical_no_feedforward":

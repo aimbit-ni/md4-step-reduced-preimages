@@ -1,0 +1,111 @@
+# Method: Step-Reduced MD4 Preimages (N17–N35)
+
+This note documents the exact algebraic formulation, register-group bindings, and solver
+pipelines behind the preimages in [`preimages.json`](preimages.json) and
+[`padded_preimages.json`](padded_preimages.json).
+
+## 1. Register Formulation of MD4
+
+Let `Q_{-4}, Q_{-3}, Q_{-2}, Q_{-1}` be the MD4 chaining values `(A, D, C, B)` (for standard
+IV: `A = 0x67452301`, `D = 0x10325476`, `C = 0x98badcfe`, `B = 0xefcdab89`). For step
+`i = 0, ..., N - 1`, MD4 computes
+
+```text
+Q_i = ROTL( Q_{i-4} + f_i(Q_{i-1}, Q_{i-2}, Q_{i-3}) + K_i + W_{g(i)}, s_i )
+```
+
+where all additions are modulo $2^{32}$, and:
+- Round 1 (`0 <= i < 16`): `f_i(x, y, z) = (x & y) | (~x & z)` (`IF`), `K_i = 0x00000000`, `g(i) = i`.
+- Round 2 (`16 <= i < 32`): `f_i(x, y, z) = (x & y) | (x & z) | (y & z)` (`MAJ`), `K_i = 0x5a827999`, `g(i) = 4*(i % 4) + (i - 16)//4`.
+- Round 3 (`32 <= i < 48`): `f_i(x, y, z) = x ^ y ^ z` (`XOR3`), `K_i = 0x6ed9eba1`, `g(i)` is the 4-bit reversal of `i - 32`.
+
+Because `ROTL(..., s_i)` is invertible (`ROTR(..., s_i)`), each step can be inverted for the
+message word `W_{g(i)}`:
+
+```text
+W_{g(i)} = ROTR(Q_i, s_i) - Q_{i-4} - f_i(Q_{i-1}, Q_{i-2}, Q_{i-3}) - K_i   (mod 2^32)
+```
+
+- Notice that unlike MD5, MD4 has **no outer addition of `Q_{i-1}`** after the rotation,
+  which makes individual steps algebraically simpler to invert for `Q_{i-4}` or `W_{g(i)}`.
+- Any assignment to `(Q_0, ..., Q_{N-1})` whose last four registers match the target state
+  defines `W_0, ..., W_{15}` at their first use (steps `0..15`), and imposes `N - 16`
+  word-consistency equations for `i = 16..N-1`:
+  `W_{g(i)}(Q_{i-4..i}) == W_{g(i)}(Q_{first(g(i))-4 .. first(g(i))})`.
+
+## 2. Target Conventions
+
+For `N < 48`, truncating the MD4 compression loop leaves two choices for how the final 4-word
+state is read:
+
+1. **`physical_no_feedforward`** (`preimages.json`):
+   Physical slots `(A, B, C, D)` are updated in place according to `i % 4`:
+   `0 -> A`, `1 -> D`, `2 -> C`, `3 -> B`. No IV feed-forward is added.
+   Hence after `N` steps:
+   - `N = 32` (`32 % 4 == 0`): `(A, B, C, D) = (Q_{28}, Q_{31}, Q_{30}, Q_{29})`
+   - `N = 33` (`33 % 4 == 1`): `(A, B, C, D) = (Q_{32}, Q_{31}, Q_{30}, Q_{29})`
+   - `N = 34` (`34 % 4 == 2`): `(A, B, C, D) = (Q_{32}, Q_{31}, Q_{30}, Q_{33})`
+   - `N = 35` (`35 % 4 == 3`): `(A, B, C, D) = (Q_{32}, Q_{31}, Q_{34}, Q_{33})`
+
+2. **`rolling_with_feedforward`** (`padded_preimages.json`):
+   Every step rotates `(a, d, c, b) <- (d, c, b, Q_i)`, and after `N` steps the chaining value
+   is added wordwise mod $2^{32}$. The pre-feed-forward rolling tuple is always
+   `(Q_{N-4}, Q_{N-1}, Q_{N-2}, Q_{N-3})`. When `N % 4 == 0` (including full 48-step MD4),
+   both register layouts are identical.
+
+## 3. Methods by Step Range
+
+### N17–N30: Bit-Exact SAT (E198 / E202)
+Direct bit-level Tseitin CNF encoding of steps `0..N-1` with all 512 message bits free,
+solved via `python-sat` (`CaDiCaL153` for N17–N29, `CaDiCaL103` for N30) on reachable targets
+generated from a `seed=20260830` source block. Every verified solution is bytewise distinct
+from the source block.
+
+### N31: 15-Pivot Q-State AIG Bit-Lift (E275)
+The 15 free 32-bit pivot words `(Q_{12}..Q_{15}, r_0..r_{10})` determine all 16 message words,
+leaving 3 exact 32-bit consistency equations. Bit-blasting those 3 equations via Z3 AIG
+produced a 9,366-variable, 62,055-clause DIMACS CNF, solved by `Kissat 4.0.4` (seed 186,
+838,235 conflicts).
+
+### N32–N35 Compression: Automated Periodic Register Groups & Exact Elimination
+An automated structural group search discovered the periodic 12-register binding family:
+
+```text
+M = {Q12, Q13, Q14, Q16, Q17, Q18, Q20, Q21, Q22, Q24, Q25, Q26}
+```
+
+Setting all 12 registers in `M` equal to a single target-side register (or to constants)
+collapses `IF` and `MAJ` multiplexers across Round 1 and Round 2, allowing exact word-level
+back-substitution (total pivots):
+
+- **N32** (`genomes/n32_outputgroup_12_27_28.toml`): Bind `M = Q28` (a target register).
+  Total elimination solves `Q0..Q10` directly from IV and target, leaving a single-word
+  32-bit residual in `Q27` (53 IR operations; `Q11, Q23, Q19, Q15` follow sequentially from
+  `Q27`). An exhaustive $2^{32}$ native word sweep solved **3/3 independent uniform 128-bit
+  targets** (5 blocks total).
+- **N33** (`genomes/n33_anchor_q29.toml`): Bind `M = Q29` (a target register).
+  Total elimination solves `Q0..Q6, Q28`, leaving a single-word 32-bit residual in `Q27`
+  (80 IR operations; `Q7..Q11, Q23, Q19, Q15` follow from `Q27`). An exhaustive $2^{32}$
+  sweep found 5 verified blocks for the uniform target `Random(202609270833)`.
+- **N34** (`genomes/n34_anchor_q31.toml`): Bind `M = Q31` (a target register).
+  Explicit pivot elimination leaves 4 residual words `(Q15, Q19, Q23, Q27)`, encoded as a
+  4,673-variable, 18,093-clause bit-exact CNF and solved by `CaDiCaL` for the uniform target
+  `Random(202609270834)`.
+- **N35** (`genomes/n35_single_anchor_v01.toml`): Break the 12-register group into 11 zero
+  bindings `Q12..14, Q16..18, Q20..22, Q24..25 = 0` plus a single constant anchor
+  `Q26 = 0x729b05a0` (selected from a pre-registered 4-constant draw `Random(202609270815)`).
+  Explicit elimination again yields a single-word 32-bit residual in `Q27` (94 IR ops),
+  exhaustively swept over $2^{32}$ values to yield a verified preimage for
+  `Random(202609270835)`.
+
+### N35 Padded Full Hash (119 bytes, 2 blocks)
+Using the `solverfinder` two-block strategy (`blöcke=2`, 119-byte message so block 2 carries
+`0x80`, zeros, and the 64-bit little-endian bit length `952 = 0x3b8`):
+- Block 0 (`m0`) uses fixed zero bindings on `q0_13..q0_28` and shared constants
+  `m0_1..m0_6, m0_8..m0_10 = 0xa57d8667`, with free `q0_27` to hit a controlled intermediate
+  chaining value `CV1 = (0x129e7126, cv1_1, 0xffffffff, 0xffffffff)`.
+- Block 1 (`m1`) enforces RFC 1320 padding (`m1_14 = 952`, `m1_15 = 0`, `m1_13[31:24] = 0x80`),
+  fixes the sparse-bit message words (`m1_1, m1_4, m1_5, m1_8, m1_9, m1_12 = 1`;
+  `m1_2, m1_6 = 0`) and Round-1/Round-2 register anchors, leaving 3 free words
+  `(m1_13, q1_10, q0_27)` with 8 multi-word checks (`cost ≈ 2^{34.6}`, `1,681,139,979`
+  counted work operations in 469.64 s).

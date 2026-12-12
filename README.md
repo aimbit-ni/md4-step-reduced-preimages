@@ -1,0 +1,95 @@
+# Preimages for Step-Reduced MD4: 17 to 35 Steps
+
+Verified preimages for the step-reduced MD4 compression function (**17–35 steps**) and
+for step-reduced **padded full-hash MD4 at 35 steps** (two-block, 119-byte message),
+together with a standalone, zero-dependency Python 3 verifier:
+
+```bash
+python3 verify.py
+```
+
+`verify.py` self-tests against all **7 RFC 1320 Appendix A.5 test vectors** at 48 steps,
+verifies all **27 compression-function preimages** in [`preimages.json`](preimages.json)
+and the **1 padded full-hash preimage** in [`padded_preimages.json`](padded_preimages.json),
+and checks `N ± 1` step and 1-bit-flip negative controls for every entry.
+
+## Summary of Results
+
+### Compression function (`md4-compress`, 17–35 steps)
+
+One raw 64-byte block, standard MD4 IV (`0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476`),
+no padding, no feed-forward, physical `(A, B, C, D)` register order (see
+[Target Conventions](#target-conventions) below).
+
+| Steps | Targets solved | Blocks in `preimages.json` | Target origin | Method |
+|---|---:|---:|---|---|
+| 17–29 | 1 per step | 13 | Reachable (`seed=20260830`) | Bit-exact SAT (CaDiCaL 1.5.3) |
+| 30 | 1 | 1 | Reachable (`seed=20260830`) | Bit-exact SAT (CaDiCaL 1.0.3) |
+| 31 | 1 | 1 | Reachable (`seed=20260830`) | 15-pivot Q-state AIG bit-lift (Kissat 4.0.4) |
+| **32** | **3 / 3** | 5 | Uniform 128-bit (`Random(202609270432 + 1000*t)`) | Register group `Q12..26 = Q28` + exact 1-word sweep (`Q27`) |
+| **33** | 1 | 5 | Uniform 128-bit (`Random(202609270833)`) | Register group `Q12..26 = Q29` + exact 1-word sweep (`Q27`) |
+| **34** | 1 | 1 | Uniform 128-bit (`Random(202609270834)`) | Register group `Q12..26 = Q31` + 4-word reduced CNF (CaDiCaL) |
+| **35** | 1 | 1 | Uniform 128-bit (`Random(202609270835)`) | `Q12..25 = 0`, `Q26 = 0x729b05a0` + exact 1-word sweep (`Q27`) |
+
+Notes on runtime and reproducibility:
+- Original discovery runs (2026-09-27, 1 thread on Intel Xeon E5-2650 v2): N32 11.9–12.2 s per target (full $2^{32}$ domain), N33 20.87 s, N34 3.52 s SAT (0.42 s encode), N35 27.52 s (full $2^{32}$ domain).
+- Local reproduction on Apple Silicon (1 thread): N32 6.7–7.1 s per target, N33 17.9 s, N34 48.2 s (CaDiCaL 1.5.3), N35 28.5 s.
+- Every block for N17–N31 is bytewise distinct from the `seed=20260830` source block used to generate its target. Targets for N32–N35 were drawn directly as uniform 128-bit integers without a source block.
+
+### Padded full hash (`md4-padded`, 35 steps)
+
+| Steps | Message length | Target (`target_hex`) | Convention | Origin / solver |
+|---|---:|---|---|---|
+| **35** | 119 bytes (2 blocks) | `1b3369935496ee904dec4eed88dbd35b` | `rolling_with_feedforward` | Deterministic ladder target 0 (`solverfinder`, 469.64 s, $1.68\times 10^9$ counted work) |
+
+## Target Conventions
+
+When MD4 is truncated to `N` steps (`N < 48`), two conventions exist in the literature and
+in tooling depending on whether registers are kept in their **physical RFC 1320 slots**
+or **rotated at every step**, and whether **feed-forward** is added. They agree at `N = 48`
+(and whenever `N ≡ 0 (mod 4)` for register ordering), and differ otherwise:
+
+1. **`physical_no_feedforward`** (used in `preimages.json`, matching `reduced_md4_reference.py`):
+   - One raw 64-byte block, no padding, no feed-forward.
+   - Step `i` (`0 <= i < N`) writes physical register `A` (`i % 4 == 0`), `D` (`1`), `C` (`2`), or `B` (`3`).
+   - Output is little-endian `(A, B, C, D)` immediately after step `N - 1`.
+   - At `N = 35` (`35 % 4 == 3`), `(A, B, C, D) = (Q_{32}, Q_{31}, Q_{34}, Q_{33})`.
+2. **`rolling_with_feedforward`** (used in `padded_preimages.json`, matching `solverfinder`):
+   - Standard RFC 1320 Merkle–Damgård padding (`0x80`, zero bytes, 64-bit little-endian bit length) and standard IV.
+   - Every compression is truncated to `N` steps using the rolling update `(a, d, c, b) = (d, c, b, t)`, so `b` always holds the most recently computed register `Q_i`.
+   - Feed-forward (`cv[j] += reg[j] mod 2^32`) is applied after every 64-byte block.
+   - At `N = 35`, the pre-feed-forward rolling state is `(a, b, c, d) = (Q_{31}, Q_{34}, Q_{33}, Q_{32})`.
+
+`verify.py` implements and documents both conventions explicitly, self-tests both at 48
+steps against all 7 RFC 1320 Appendix A.5 vectors, and checks each JSON file under its
+declared convention.
+
+## Notes
+
+- N32 compression was verified on 3/3 independent uniform 128-bit targets; N33, N34, and N35 compression were solved on one uniform 128-bit target each; N36–N44 compression remained open in 4 s / 200k-conflict SAT/cube probes.
+- Technical derivations for the register-group family and two-block padded construction are in [`METHOD.md`](METHOD.md).
+
+## Files
+
+- [`verify.py`](verify.py) — zero-dependency RFC 1320 MD4 verifier + negative controls
+- [`preimages.json`](preimages.json) — 27 verified compression-function preimages (N17–N35)
+- [`padded_preimages.json`](padded_preimages.json) — 1 verified 119-byte padded N35 preimage
+- [`genomes/`](genomes/) — binding genomes for N32–N35 compression
+- [`METHOD.md`](METHOD.md) — algebraic derivation and method description
+- [`LICENSE`](LICENSE) — MIT License (Nikolaos Ioannidis)
+
+## Citation
+
+```bibtex
+@misc{ioannidis2026md4,
+  title={Preimages for Step-Reduced {MD4}: 17 to 35 Steps},
+  author={Ioannidis, Nikolaos},
+  year={2026},
+  publisher={GitHub},
+  howpublished={\url{https://github.com/aimbit-ni/md4-step-reduced-preimages}},
+}
+```
+
+## License
+
+MIT, see [`LICENSE`](LICENSE).

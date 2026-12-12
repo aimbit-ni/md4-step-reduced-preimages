@@ -2,7 +2,7 @@ CC ?= cc
 CFLAGS ?= -O3 -Wall -Wextra -Wpedantic -std=c11 -pthread
 LDFLAGS ?= -pthread
 
-SRCS = main.c md4_ref.c solver_n32.c solver_n33.c solver_n35.c
+SRCS = main.c md4_ref.c solver_n32.c solver_n33.c solver_n35.c solver_n36_39.c
 OBJS = $(SRCS:.c=.o)
 TARGET = md4_solve
 

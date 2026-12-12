@@ -1,7 +1,8 @@
-# Benchmarks: Portable C11 Step-Reduced MD4 Solvers (N32, N33, N35)
+# Benchmarks: Portable C11 Step-Reduced MD4 Solvers (N32–N39)
 
-Standalone C11 (`-O3 -Wall -Wextra -Wpedantic -std=c11 -pthread`) exhaustive 1-word (`Q27`)
-sweep solvers for `physical_no_feedforward` MD4 compression targets with standard IV.
+Standalone C11 (`-O3 -Wall -Wextra -Wpedantic -std=c11 -pthread`, optional ARM64 NEON
+acceleration for `N = 36..39`) solvers for `physical_no_feedforward` and
+`rolling_with_feedforward` MD4 compression targets with standard IV.
 
 ## Algebraic Structure
 
@@ -51,3 +52,49 @@ Stopping on the first verified preimage (`evals` stops at the chunk containing t
 
 All recovered blocks were independently verified with `verify.py --steps <N> --block <hex> --target <target>`
 (including `N ± 1` step and 1-bit-flip negative controls).
+
+## `N = 36..39` Algebraic + Bit-DP C11 / NEON Solver (`solver_n36_39.c`)
+
+Uses the shifted periodic group `M+4 = c` (`Q16..18, Q20..22, Q24..26, Q28..30 = c`) with a
+branchless 5-step Kogge–Stone borrow feasibility filter on `(Q15, Q13)` and vectorized
+`Q27 + W15 == ROTR(Q31, 13) - c - K2` verification (`METHOD.md`). Each anchor `c` sweeps
+`2^{32}` values of `Q31` (~63.2% hit probability per anchor); `solve.py` retries across
+deterministic fallback anchors (`c = 0x00000000`, `0x3c6ef372`, `0x9e3779b9`, `0xdaa66d2b`,
+`...`) until a target hits.
+
+### 20-Target Random Benchmark (`N = 39`, `physical_no_feedforward`)
+
+Measured on Apple M1 Max (`arm64`, 8 threads, uniform 128-bit targets `Random(202612130039 + i)`
+for `i = 0..19`; run while background research tasks shared CPU headroom):
+
+- **Solved:** **20 / 20 (100.0%)**
+- **Min:** `0.5141 s`
+- **Median:** `4.5565 s`
+- **Mean:** `5.9612 s`
+- **Max:** `28.5456 s` (longest multi-anchor tail at `anchor = 0xdaa66d2b`)
+- **Throughput range:** `422.48 M` to `737.98 M Q31/s`
+
+First 5 targets re-measured single-threaded (`1T`) on the same host:
+- **Solved:** **5 / 5 (100.0%)**
+- **Min:** `0.2472 s` · **Median:** `31.6207 s` · **Mean:** `40.3086 s` · **Max:** `104.1387 s` (`99.45 M–157.76 M Q31/s`)
+
+### Reference Comparison at `N = 39` (`md4-compress`)
+
+| Solver / Work | Hardware / Threads | Target Set | Solve Rate | Avg / Median | Max |
+|---|---|---|---:|---:|---:|
+| Semenov et al. (LMCS 2020, Table 8, `rho_1` / MiniSAT 2.2) | CPU | 500 random 128-bit | 65% | 12 s mean | 80 s |
+| Semenov et al. (LMCS 2020, Table 8, `rho_2` / MiniSAT 2.2) | CPU | 500 random 128-bit | 75% | 46 s mean | 250 s |
+| **This repo (`solver/solver_n36_39.c`, NEON, `M+4=c`)** | Apple M1 Max (8T) | 20 random 128-bit | **100% (20/20)** | **5.96 s mean / 4.56 s median** | **28.55 s** |
+
+### Preimages Added to `preimages.json` (`N = 36..39`, 4 Threads, `Random(202609270800 + N)`)
+
+| Steps | Target (`target_hex`) | `q31` | Anchor | Evals | Wall time (s, 4T) | Rate (`M Q31/s`) |
+|---:|---|---|---|---|---:|---:|
+| **36** | `c3070a15b6c5a03076121ebacafedbd4` | `0xa80b934e` | `0x00000001` | `2,634,650,440` | 6.2057 | 424.55 |
+| **37** | `c2606667439fc9301e03a00c896cc7a1` | `0xeed2c277` | `0x00000001` | `3,134,964,336` | 17.1813 | 182.46 |
+| **38** | `88d2aaeac1330309e7170693c26aab30` | `0x8d21e405` | `0x3c6ef373` | `9,503,106,048` | 56.0853 | 169.44 |
+| **39** | `b72233e2e8acad8cfef6ea69f736b5e0` | `0x55e17c3f` | `0x00000001` | `1,475,116,088` | 7.1951 | 205.02 |
+
+All 4 `preimages.json` blocks were verified with `verify.py` (including `N ± 1` and 1-bit-flip
+negative controls). Four additional `rolling_with_feedforward` targets (`N = 36..39`) also
+solved on 8T in `0.5038 s`–`7.4005 s` and passed `verify.py --convention rolling_with_feedforward`.

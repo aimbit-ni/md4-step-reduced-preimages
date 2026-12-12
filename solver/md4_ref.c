@@ -67,6 +67,32 @@ void md4_compress_physical(const uint32_t w[16], unsigned steps,
     out[3] = d;
 }
 
+void md4_compress_rolling(const uint32_t w[16], unsigned steps,
+                          const uint32_t iv[4], uint32_t out[4]) {
+    uint32_t a = iv[0];
+    uint32_t b = iv[1];
+    uint32_t c = iv[2];
+    uint32_t d = iv[3];
+
+    for (unsigned i = 0; i < steps; i++) {
+        unsigned rnd = i >> 4;
+        uint32_t wi = w[MD4_WORD_IDX[i]];
+        unsigned s = MD4_SHIFTS[i];
+        uint32_t k = (rnd == 0) ? MD4_K1 : ((rnd == 1) ? MD4_K2 : MD4_K3);
+        uint32_t f = (rnd == 0) ? md4_if(b, c, d) : ((rnd == 1) ? md4_maj(b, c, d) : (b ^ c ^ d));
+        uint32_t nb = rotl32(a + f + wi + k, s);
+        a = d;
+        d = c;
+        c = b;
+        b = nb;
+    }
+
+    out[0] = a + iv[0];
+    out[1] = b + iv[1];
+    out[2] = c + iv[2];
+    out[3] = d + iv[3];
+}
+
 void md4_padded_hash(const uint8_t *msg, size_t len, uint32_t out[4]) {
     uint8_t buf[128];
     uint32_t cv[4] = {MD4_IV_A, MD4_IV_B, MD4_IV_C, MD4_IV_D};
@@ -229,6 +255,10 @@ int md4_self_test(void) {
             fprintf(stderr, "N35 self-test reconstruction failed\n");
             return -1;
         }
+    }
+
+    if (n36_39_self_test() != 0) {
+        return -1;
     }
 
     return 0;

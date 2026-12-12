@@ -1,4 +1,4 @@
-# Method: Step-Reduced MD4 Preimages (N17–N35)
+# Method: Step-Reduced MD4 Preimages (N17–N39)
 
 This note documents the exact algebraic formulation, register-group bindings, and solver
 pipelines behind the preimages in [`preimages.json`](preimages.json) and
@@ -46,6 +46,10 @@ state is read:
    - `N = 33` (`33 % 4 == 1`): `(A, B, C, D) = (Q_{32}, Q_{31}, Q_{30}, Q_{29})`
    - `N = 34` (`34 % 4 == 2`): `(A, B, C, D) = (Q_{32}, Q_{31}, Q_{30}, Q_{33})`
    - `N = 35` (`35 % 4 == 3`): `(A, B, C, D) = (Q_{32}, Q_{31}, Q_{34}, Q_{33})`
+   - `N = 36` (`36 % 4 == 0`): `(A, B, C, D) = (Q_{32}, Q_{35}, Q_{34}, Q_{33})`
+   - `N = 37` (`37 % 4 == 1`): `(A, B, C, D) = (Q_{36}, Q_{35}, Q_{34}, Q_{33})`
+   - `N = 38` (`38 % 4 == 2`): `(A, B, C, D) = (Q_{36}, Q_{35}, Q_{34}, Q_{37})`
+   - `N = 39` (`39 % 4 == 3`): `(A, B, C, D) = (Q_{36}, Q_{35}, Q_{38}, Q_{37})`
 
 2. **`rolling_with_feedforward`** (`padded_preimages.json`):
    Every step rotates `(a, d, c, b) <- (d, c, b, Q_i)`, and after `N` steps the chaining value
@@ -97,6 +101,38 @@ back-substitution (total pivots):
   Explicit elimination again yields a single-word 32-bit residual in `Q27` (94 IR ops),
   exhaustively swept over $2^{32}$ values to yield a verified preimage for
   `Random(202609270835)`.
+
+### N36–N39 Compression: Shifted Periodic Group `M+4 = c` & Borrow Bit-DP
+Shifting the 12-register periodic Round-2 binding by `+4` steps (`solver/solver_n36_39.c`)
+yields:
+
+```text
+M+4 = {Q16, Q17, Q18, Q20, Q21, Q22, Q24, Q25, Q26, Q28, Q29, Q30} = c
+```
+
+for any constant anchor `c` (sweeping over `c = 0x00000000` plus deterministic fallback
+anchors). This fixes 9 message words (`W1, W2, W3`, `W5, W6, W7`, `W9, W10, W11`) as exact
+functions of `c`, so Round-3 steps `36 (W2)`, `37 (W10)`, and `38 (W6)` peel backward
+linearly from the 4-word target (in either `physical_no_feedforward` or
+`rolling_with_feedforward`) to determine `(Q32, Q33, Q34, Q35)`:
+
+1. **Outer `Q31` sweep:** For each `Q31 in [0, 2^32)`, Round-3 steps `32..35` recover
+   `(W0, W4, W8, W12)` directly, and Round-1 steps `0..12` recover `Q0..Q12`.
+2. **2-register Round-2 core `(Q15, Q13)` & 5-step Kogge–Stone borrow filter:** Steps
+   `16, 17, 18` reduce `(Q15, Q13)` to the coupled 32-bit bit-level system
+   `Q13 = A - MAJ(c, Q15, Y) (mod 2^32)` and `MAJ(Q15, Y, Q13) = B` where `Y = Q14`
+   follows from step `18`. Because both choices of `Q15_i` (when uncommitted) induce the
+   same next borrow `bor_{i+1} = G_i | (K_i & bor_i)`, feasibility reduces to a
+   deterministic 1-bit borrow chain evaluated branchlessly in 5 Kogge–Stone prefix steps.
+3. **Candidate enumeration:** Surviving `Q31` values enumerate `(Q13, Q15)` solutions (solving
+   `W13, W14, W15` and `Q19, Q23, Q27`) against the closing check
+   `Q27 + W15 == ROTR(Q31, 13) - c - K2 (mod 2^32)`.
+
+**Why `N = 40` and padded `N = 36+` stay open:** Step `39` introduces `W14` (used in steps
+`14, 27, 39`), adding an independent 32-bit constraint under `M+4 = c` (`~2^64`).
+Similarly, 1-block padded `N = 36+` fixes 72 padding bits inside `(W13, W14, W15)`, and
+2-block padded `N = 36` adds step `35 (W12)`, coupling `W12` across steps `12, 19, 35` and
+`target[1] = Q35 + CV1[1]`.
 
 ### N35 Padded Full Hash (119 bytes, 2 blocks)
 Using the `solverfinder` two-block strategy (`blöcke=2`, 119-byte message so block 2 carries

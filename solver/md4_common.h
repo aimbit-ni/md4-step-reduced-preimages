@@ -42,6 +42,10 @@ static inline uint64_t splitmix64(uint64_t x) {
 void md4_compress_physical(const uint32_t w[16], unsigned steps,
                            const uint32_t iv[4], uint32_t out[4]);
 
+/* Rolling-register MD4 compression with IV feed-forward. */
+void md4_compress_rolling(const uint32_t w[16], unsigned steps,
+                          const uint32_t iv[4], uint32_t out[4]);
+
 /* Full RFC 1320 padded MD4 hash for self-testing. */
 void md4_padded_hash(const uint8_t *msg, size_t len, uint32_t out[4]);
 
@@ -134,5 +138,12 @@ void n35_init(n35_pre_t *pre, const uint32_t target[4], const uint32_t iv[4],
 uint64_t n35_scan_range(const n35_pre_t *pre, uint64_t start, uint64_t count,
                         uint32_t offset, md4_hit_cb on_hit, void *user);
 void n35_reconstruct(const n35_pre_t *pre, uint32_t q27, uint32_t w[16]);
+
+/* N36..N39: M+4 = anchor periodic Round-2 group + deterministic borrow carry-DP over (Q15, Q13) */
+int n36_39_self_test(void);
+int n36_39_run(unsigned steps, int rolling, const uint32_t target[4],
+               const uint32_t iv[4], uint32_t anchor0, int anchor_explicit,
+               unsigned max_anchors, uint64_t seed, uint64_t start, uint64_t end,
+               unsigned threads, int find_all, int json_out);
 
 #endif /* MD4_COMMON_H */

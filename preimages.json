@@ -187,5 +187,33 @@
     "target_hex": "3654c3f2f541d348b892b58fafbd8b52",
     "note": "Q12..Q14,Q16..Q18,Q20..Q22,Q24..Q25=0, Q26=0x729b05a0, 1-word sweep (Q27), uniform 128-bit target Random(202609270835)",
     "block_hex": "67867da567867da567867da5d4d1083e67867da567867da567867da58939042267867da567867da5e9d3b675b826cc8e7333ccdf3b9a65de9df527ce48054ed3"
+  },
+  {
+    "steps": 36,
+    "convention": "physical_no_feedforward",
+    "target_hex": "c3070a15b6c5a03076121ebacafedbd4",
+    "note": "M+4=0x00000001 (Q16..18,Q20..22,Q24..26,Q28..30=1) + deterministic borrow bit-DP (Q15,Q13), uniform 128-bit target Random(202609270836)",
+    "block_hex": "08c2bb4b65867dc565867dc565867dc5d9ed227665867dad65867dad65867dadd1ed8e396586fda56586fda56586fda5d3f6b6f8b484aada5c78100124eb2cd6"
+  },
+  {
+    "steps": 37,
+    "convention": "physical_no_feedforward",
+    "target_hex": "c2606667439fc9301e03a00c896cc7a1",
+    "note": "M+4=0x00000001 (Q16..18,Q20..22,Q24..26,Q28..30=1) + deterministic borrow bit-DP (Q15,Q13), uniform 128-bit target Random(202609270837)",
+    "block_hex": "0e1fb07165867dc565867dc565867dc59ee0f3be65867dad65867dad65867dadcc4cc2416586fda56586fda56586fda5d2ac58098eedd870c9aebdb57cd1a522"
+  },
+  {
+    "steps": 38,
+    "convention": "physical_no_feedforward",
+    "target_hex": "88d2aaeac1330309e7170693c26aab30",
+    "note": "M+4=0x3c6ef373 (Q16..18,Q20..22,Q24..26,Q28..30) + deterministic borrow bit-DP (Q15,Q13), uniform 128-bit target Random(202609270838)",
+    "block_hex": "f543b4aaef7d2d94ef7d2d94ef7d2d94904120431c1783c61c1783c61c1783c6399a4de1fad63de6fad63de6fad63de6648ed75a7ebd1ae3844dc1234edc8cc2"
+  },
+  {
+    "steps": 39,
+    "convention": "physical_no_feedforward",
+    "target_hex": "b72233e2e8acad8cfef6ea69f736b5e0",
+    "note": "M+4=0x00000001 (Q16..18,Q20..22,Q24..26,Q28..30=1) + deterministic borrow bit-DP (Q15,Q13), uniform 128-bit target Random(202609270839)",
+    "block_hex": "a9f7ed7d65867dc565867dc565867dc5d5f13c9b65867dad65867dad65867dad173680236586fda56586fda56586fda5370cd169bfd1c438febcca2faa25fa0d"
   }
 ]

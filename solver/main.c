@@ -192,20 +192,21 @@ static int parse_u32_hex_or_int(const char *s, uint32_t *out) {
 
 static void print_usage(const char *prog) {
     fprintf(stderr,
-            "Usage: %s --steps <32|33|35> --target <32-hex> [options]\n"
+            "Usage: %s --steps <32|33|35|36|37|38|39> --target <32-hex> [options]\n"
             "Options:\n"
-            "  --steps <32|33|35>   Step count (physical_no_feedforward)\n"
+            "  --steps <32|33|35..39> Step count (32, 33, 35, 36, 37, 38, or 39)\n"
             "  --target <32-hex>    128-bit little-endian target digest (hex)\n"
+            "  --mode <phys|roll>   N36-39 target convention: physical (default) or rolling\n"
             "  --threads <N>        Worker thread count (default: 1)\n"
-            "  --seed <u64>         Sweep offset seed (default: 0)\n"
-            "  --anchor <hex32>     N35 Q26 anchor constant (default: 0x729b05a0)\n"
-            "  --max-anchors <N>    N35 max anchors if --anchor omitted (default: 16)\n"
+            "  --seed <u64>         Sweep offset / fallback anchor seed (default: 0)\n"
+            "  --anchor <hex32>     N35 Q26 / N36-39 M+4 anchor constant\n"
+            "  --max-anchors <N>    Max anchors if --anchor omitted (default: 16)\n"
             "  --start <u64>        Range start in [0, 2^32] (default: 0)\n"
             "  --end <u64>          Range end in [0, 2^32] (default: 4294967296)\n"
             "  --all                Find all solutions in range (do not stop on 1st hit)\n"
             "  --iv <32-hex>        Custom 128-bit IV (default: standard MD4 IV)\n"
             "  --json               Emit JSON-lines output\n"
-            "  --self-test          Verify RFC 1320 vectors and N32/N33/N35 algebra\n",
+            "  --self-test          Verify RFC 1320 vectors and N32-N39 algebra\n",
             prog);
 }
 
@@ -224,6 +225,7 @@ int main(int argc, char **argv) {
     int find_all = 0;
     int json_out = 0;
     int do_self_test = 0;
+    int rolling_mode = 0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
@@ -232,6 +234,16 @@ int main(int argc, char **argv) {
             steps = (unsigned)v;
         } else if (strcmp(argv[i], "--target") == 0 && i + 1 < argc) {
             target_hex = argv[++i];
+        } else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) {
+            const char *m = argv[++i];
+            if (strcmp(m, "physical") == 0 || strcmp(m, "physical_no_feedforward") == 0 || strcmp(m, "phys") == 0) {
+                rolling_mode = 0;
+            } else if (strcmp(m, "rolling") == 0 || strcmp(m, "rolling_with_feedforward") == 0 || strcmp(m, "roll") == 0) {
+                rolling_mode = 1;
+            } else {
+                fprintf(stderr, "Unknown --mode: %s (expected physical or rolling)\n", m);
+                return 2;
+            }
         } else if (strcmp(argv[i], "--iv") == 0 && i + 1 < argc) {
             iv_hex = argv[++i];
         } else if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
@@ -277,15 +289,21 @@ int main(int argc, char **argv) {
         if (json_out) {
             printf("{\"type\":\"self_test\",\"ok\":true}\n");
         } else {
-            printf("self-test ok: 7/7 RFC 1320 + N32/N33/N35 algebra verified\n");
+            printf("self-test ok: 7/7 RFC 1320 + N32/N33/N35/N36-39 algebra verified\n");
         }
         if (target_hex == NULL && steps == 0) {
             return 0;
         }
     }
 
-    if ((steps != 32u && steps != 33u && steps != 35u) || target_hex == NULL) {
+    if ((steps != 32u && steps != 33u && steps != 35u &&
+         steps != 36u && steps != 37u && steps != 38u && steps != 39u) ||
+        target_hex == NULL) {
         print_usage(argv[0]);
+        return 2;
+    }
+    if (rolling_mode && steps < 36u) {
+        fprintf(stderr, "--mode rolling is supported for steps 36..39\n");
         return 2;
     }
     if (start > end || end > FULL_DOMAIN) {
@@ -322,6 +340,14 @@ int main(int argc, char **argv) {
         ctx.iv[1] = MD4_IV_B;
         ctx.iv[2] = MD4_IV_C;
         ctx.iv[3] = MD4_IV_D;
+    }
+
+    if (steps >= 36u && steps <= 39u) {
+        uint32_t a0 = anchor_explicit ? anchor : 0u;
+        int rc = n36_39_run(steps, rolling_mode, ctx.target, ctx.iv, a0, anchor_explicit,
+                            max_anchors, seed, start, end, threads, find_all, json_out);
+        pthread_mutex_destroy(&ctx.lock);
+        return rc;
     }
 
     unsigned attempts = 1u;

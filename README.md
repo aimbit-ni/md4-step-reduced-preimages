@@ -1,4 +1,4 @@
-# Preimages for Step-Reduced MD4: 17 to 45 Steps
+# Preimages for Step-Reduced MD4
 
 Verified preimages for step-reduced MD4 across two distinct settings:
 1. **1-block unpadded compression (`md4-compress`, 64 B):** 17–45 steps (93.75% of 48 steps).
@@ -141,17 +141,20 @@ declared convention.
 - [`padded_preimages.json`](padded_preimages.json) — 9 verified 2-block padded (119 B) preimages (N35, N40, N44, N45)
 - [`genomes/`](genomes/) — binding genomes for N32–N35 compression
 - [`METHOD.md`](METHOD.md) — algebraic derivation and method description
+- [`CITATION.cff`](CITATION.cff) — citation metadata
 - [`LICENSE`](LICENSE) — MIT License (Nikolaos Ioannidis)
 
 ## Citation
 
+See [`CITATION.cff`](CITATION.cff) (or GitHub's *Cite this repository* button). To reference a specific result, cite the commit SHA:
+
 ```bibtex
 @misc{ioannidis2026md4,
-  title={Preimages for Step-Reduced {MD4}: 17 to 45 Steps},
+  title={Preimages for Step-Reduced {MD4}},
   author={Ioannidis, Nikolaos},
   year={2026},
   publisher={GitHub},
-  howpublished={\url{https://github.com/aimbit-ni/md4-step-reduced-preimages}},
+  howpublished={\url{https://github.com/aimbit-ni/md4-step-reduced-preimages}}
 }
 ```
 

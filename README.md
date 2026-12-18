@@ -1,8 +1,9 @@
 # Preimages for Step-Reduced MD4
 
-Verified preimages for step-reduced MD4 across two distinct settings:
+Verified preimages for step-reduced MD4 across three distinct settings:
 1. **1-block unpadded compression (`md4-compress`, 64 B):** 17–45 steps (93.75% of 48 steps).
-2. **2-block padded full hash (`padded_full_hash`, 119 B, RFC 1320):** 35, 40, 44, and 45 steps (93.75% of 48 steps).
+2. **1-block padded full hash (`padded_full_hash`, 55 B, RFC 1320):** 40 steps (83.33% of 48 steps).
+3. **2-block padded full hash (`padded_full_hash`, 119 B, RFC 1320):** 35, 40, 44, and 45 steps (93.75% of 48 steps).
 
 Included are standalone portable C11/NEON solvers for arbitrary targets and a zero-dependency Python 3 verifier:
 
@@ -12,8 +13,8 @@ python3 verify.py
 
 `verify.py` self-tests against all **7 RFC 1320 Appendix A.5 test vectors** at 48 steps,
 verifies all **45 compression-function preimages** in [`preimages.json`](preimages.json)
-and all **9 padded full-hash preimages** in [`padded_preimages.json`](padded_preimages.json)
-(**54/54 total**), and checks `N ± 1` step and 1-bit-flip negative controls for every entry.
+and all **12 padded full-hash preimages** in [`padded_preimages.json`](padded_preimages.json)
+(**57/57 total**), and checks `N ± 1` step and 1-bit-flip negative controls for every entry.
 
 ## Summary of Results
 
@@ -50,6 +51,7 @@ Notes on runtime and reproducibility:
   - **N40 compression** (`solver/md4_n40.c`, `G40W`, $2^{32.0}$ work): **4/4** random `physical_no_feedforward` targets solved on Apple M1 Max 8T in **`0.025 s, 1.699 s, 2.984 s, 4.740 s`** (plus 9/9 `rolling_with_feedforward` targets in `1.2–15.9 s`, `4.26 s` median on 4T).
   - **N40–N44 compression** (`solver/md4_g44w.c`, `G44W`, 4-lane NEON, $2^{32.0}$ work): **4/4** random `physical_no_feedforward` targets at `N = 44` (**91.67%**) solved on Apple M1 Max 8T in **`0.356 s, 2.214 s, 2.216 s, 3.325 s`** (`2.215 s` median, `1.31–1.40 B/s`), plus **4/4** random `rolling_with_feedforward` targets in **`0.997 s, 1.338 s, 3.080 s, 7.041 s`** (`2.209 s` median, `1.02–1.17 B/s`) and canonical all-zero targets in both modes.
   - **N45 1-block unpadded compression** (`solver/md4_g45w.c`, `G45W-MITM`, 4-lane NEON, step-28 bucketed MITM): 5/5 targets at `N = 45` (93.75%) solved on Apple M1 Max 8T in `18.064 s`–`333.069 s` (`132.920 s` median): canonical zero (`132.920 s`), 2/2 random `physical_no_feedforward` (`18.064 s, 333.069 s`), and 2/2 random `rolling_with_feedforward` (`33.399 s, 319.976 s`).
+  - **N40 1-block padded full hash** (`solver/md4_1blk_padded_n40.c`, `G40W-1BLK-PAD`, 4-lane NEON, 55 B, `< 1 KB` RAM): 3/3 random `SHA-256` targets at `N = 40` (83.33%) solved on Apple M1 Max 8T in `72.274 s, 126.006 s, 224.450 s` (`126.006 s` median, `6.14–6.21 B/s`); since `40 % 4 == 0`, every 55-byte message satisfies both `rolling_with_feedforward` and `physical_with_feedforward` identically.
   - **N40–N45 2-block padded full hash** (`solver/md4_padded_n45.c`, `G45W-PAD` + `G45W-MITM`, 4-lane NEON, 119 B): 3/3 random `SHA-256` targets at `N = 45` (93.75%) solved on Apple M1 Max 8T in `187.605 s, 298.123 s, 580.164 s` (`298.123 s` median); `N = 44` (`solver/md4_padded_n44.c`): 3/3 random targets in `80.159 s, 107.222 s, 158.031 s` (`107.222 s` median); `N = 40` (`solver/md4_n40.c`): 2/2 random targets in `35.645 s` (8T) and `82.314 s` (6T); see [`logs/BENCHMARKS.md`](logs/BENCHMARKS.md).
 - Every block for N17–N31 is bytewise distinct from the `seed=20260830` source block used to generate its target. Targets for N32–N45 were drawn directly as uniform/random 128-bit targets (or canonical zero) without a source block.
 
@@ -75,18 +77,27 @@ python3 solve.py --steps 35 3654c3f2f541d348b892b58fafbd8b52
 python3 solve.py --steps 39 b72233e2e8acad8cfef6ea69f736b5e0 --mode physical
 ```
 
-For **40–45-step MD4** (`solver/md4_g44w` for `N = 40..44` compression, `solver/md4_g45w` for `N = 45` compression, `solver/md4_padded_n44` for `N = 40..44` 119-byte padded full hash, `solver/md4_padded_n45` for `N = 45` 119-byte padded full hash, and `solver/md4_n40` for `N = 40`):
+For **40–45-step MD4** (`solver/md4_g44w` for `N = 40..44` compression, `solver/md4_g45w` for `N = 45` compression, `solver/md4_1blk_padded_n40` for `N = 40` 55-byte 1-block padded full hash, `solver/md4_padded_n44` for `N = 40..44` 119-byte 2-block padded full hash, `solver/md4_padded_n45` for `N = 45` 119-byte 2-block padded full hash, and `solver/md4_n40` for `N = 40`):
 
 ```bash
 make -C solver all test
 ./solver/md4_g44w 44 physical 7144f953125938380e55732998ce9713 8 1
 ./solver/md4_g45w physical ef5f03abacb177b9a78404f6af40f1ac 8 3 8
 ./solver/md4_g45w rolling  70e7ffe80d58d98056a743a82721fb28 8 3 8
+./solver/md4_1blk_padded_n40 60c9c6413732a5d56bae6f57d9a5e965 8 0
 ./solver/md4_padded_n44 44 979fa0778ba9c80c7c301b3ec3e57c60 8 3 16
 ./solver/md4_padded_n45 8b8b8866f5d96537f3149455eeba6518 8 4 16
 ```
 
-### 2. 2-Block Padded Full Hash (`padded_full_hash`, 119 B, 35, 40, 44, and 45 steps)
+### 2. 1-Block Padded Full Hash (`padded_full_hash`, 55 B, 40 steps)
+
+| Steps | Message length | Target (`target_hex`) | Convention | Origin / measured time |
+|---|---:|---|---|---|
+| **40** | 55 bytes (1 block) | `60c9c6413732a5d56bae6f57d9a5e965` | `rolling_with_feedforward` (`= physical`) | Random `SHA-256` target `md4-1blk-padded-n40-0` (`md4_1blk_padded_n40.c` NEON, 8T: **`72.274 s`**, `6.14B/s`) |
+| **40** | 55 bytes (1 block) | `b0b4ac07cd807493a0b8659f72b300ef` | `rolling_with_feedforward` (`= physical`) | Random `SHA-256` target `md4-1blk-padded-n40-1` (`md4_1blk_padded_n40.c` NEON, 8T: **`224.450 s`**, `6.21B/s`) |
+| **40** | 55 bytes (1 block) | `2c4798b894fca899884245cc88bc84da` | `rolling_with_feedforward` (`= physical`) | Random `SHA-256` target `md4-1blk-padded-n40-2` (`md4_1blk_padded_n40.c` NEON, 8T: **`126.006 s`**, `6.17B/s`) |
+
+### 3. 2-Block Padded Full Hash (`padded_full_hash`, 119 B, 35, 40, 44, and 45 steps)
 
 | Steps | Message length | Target (`target_hex`) | Convention | Origin / measured time |
 |---|---:|---|---|---|

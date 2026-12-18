@@ -1,7 +1,7 @@
-# Benchmarks: Portable C11 Step-Reduced MD4 Solvers (N32–N40)
+# Benchmarks: Portable C11 Step-Reduced MD4 Solvers (N32–N45)
 
 Standalone C11 (`-O3 -Wall -Wextra -Wpedantic -std=c11 -pthread`, optional ARM64 NEON
-acceleration for `N = 36..40`) solvers for `physical_no_feedforward`,
+acceleration for `N = 36..45`) solvers for `physical_no_feedforward`,
 `rolling_with_feedforward`, and 119-byte 2-block `padded_full_hash` MD4 targets with standard IV.
 
 ## Algebraic Structure
@@ -130,3 +130,46 @@ Block 1 reduces 119-byte 40-step padded MD4 to a 4-lane NEON inner sweep over `Q
 |---|---|---:|---:|---:|---|
 | `md4-padded-n40-0` | `fa3784d9826a66a26675838b630fa423` | 8 | **35.645** | `6.15 B/s` | Verified (`padded_preimages.json`) |
 | `md4-padded-n40-1` | `e8b031427b7a4a86dc504146c1a08360` | 6 | **82.314** | `5.40 B/s` | Verified (`padded_preimages.json`) |
+
+## `N = 44` Compression (`solver/md4_g44w.c`, `G44W`, `91.67%`)
+
+Uses the 11-binding Round-1 family `G44W` (`METHOD.md`), fixing `{W0, W1, W2, W4, W5, W6, W8, W9, W10, W12, W13}` so Round-3 steps `43..40` (`W13, W5, W9, W1`) peel backwards deterministically to `Q36..Q39` (`2^{32.0}` work, zero subsolvers). Measured on Apple M1 Max (8T, ARM64 NEON):
+
+### `N = 44` `physical_no_feedforward` (`preimages.json`)
+
+| Target label | Target (`target_hex`) | Threads | Wall time (s) | Throughput | Status |
+|---|---|---:|---:|---:|---|
+| `canonical_zero` | `00000000000000000000000000000000` | 8 (scalar) | **31.501** | `0.26 B/s` | Verified (`preimages.json`) |
+| `md4_44_phys_target_1` | `7144f953125938380e55732998ce9713` | 8 (NEON) | **0.356** | `1.36 B/s` | Verified (`preimages.json`) |
+| `md4_44_phys_target_2` | `c856ea442aef2096901d038c75b8ddf4` | 8 (NEON) | **2.216** | `1.40 B/s` | Verified (`preimages.json`) |
+| `md4_44_phys_target_3` | `66ede5526e4a6e6d79f24fe7807026f0` | 8 (NEON) | **2.214** | `1.38 B/s` | Verified (`preimages.json`) |
+| `md4_44_phys_target_4` | `0da2d9646fee75884d2f2bf0d0e239f9` | 8 (NEON) | **3.325** | `1.31 B/s` | Verified (`preimages.json`) |
+
+- **Random `SHA-256` batch (`physical_no_feedforward`):** **4 / 4 (100%)**, `0.356 s` min, **`2.215 s` median**, `2.028 s` mean, `3.325 s` max.
+- **Additional `rolling_with_feedforward` batch at `N = 44` (Apple M1 Max 8T, NEON):** **4 / 4** random `SHA-256` targets solved in **`0.997 s, 1.338 s, 3.080 s, 7.041 s`** (`2.209 s` median, `1.02–1.17 B/s`), plus canonical all-zero in `4.787 s` scalar (all `5/5` verified via `verify.py --convention rolling_with_feedforward`).
+
+## `N = 44` 2-Block Padded Full Hash (`solver/md4_padded_n44.c`, `G44W-PAD`, `91.67%`)
+
+Measured on Apple M1 Max (8T, ARM64 NEON, `slice_bits = 3` = 8 slices, 119-byte 2-block RFC 1320 padded messages, `rolling_with_feedforward`):
+
+| Target label | Target (`target_hex`) | Phase 1 (`M2`, s) | Phase 2 (`M1`, s) | Total Wall Time (s) | Status |
+|---|---|---:|---:|---:|---|
+| `md4-padded-n44-20261218-0` | `979fa0778ba9c80c7c301b3ec3e57c60` | 146.752 | 11.279 | **158.031** | Verified (`padded_preimages.json`) |
+| `md4-padded-n44-20261218-1` | `d55fa6dd2cb4beb03614b149a1806989` | 102.804 | 4.417 | **107.222** | Verified (`padded_preimages.json`) |
+| `md4-padded-n44-20261218-2` | `81f707cc3776209ff3ccdec915f609cb` | 78.566 | 1.593 | **80.159** | Verified (`padded_preimages.json`) |
+
+- **Random `SHA-256` batch (`N = 44`, 119 B padded):** **3 / 3 (100%)**, `80.16 s` min, **`107.22 s` median**, `115.14 s` mean, `158.03 s` max.
+
+## `N = 45` Compression (`solver/md4_g45w.c`, `G45W-MITM`, `93.75%`)
+
+Measured on Apple M1 Max (8T, ARM64 NEON, `slice_bits = 3` = 8 slices, `10.01 GB` pre-allocated flat slabs, `~27.5 M` exact step-28 matches/s):
+
+| Target label | Convention | Target (`target_hex`) | Matches | Wall Time (s) | Status |
+|---|---|---|---:|---:|---|
+| `canonical_zero` | `physical_no_feedforward` | `00000000000000000000000000000000` | `3.674 B` | **132.920** | Verified (`preimages.json`) |
+| `md4-g45w-phys-0` | `physical_no_feedforward` | `ef5f03abacb177b9a78404f6af40f1ac` | `0.482 B` | **18.064** | Verified (`preimages.json`) |
+| `md4-g45w-phys-1` | `physical_no_feedforward` | `58f625861fc90a37ca4fb1de02631ce3` | `9.001 B` | **333.069** | Verified (`preimages.json`) |
+| `md4-g45w-roll-0` | `rolling_with_feedforward` | `70e7ffe80d58d98056a743a82721fb28` | `0.812 B` | **33.399** | Verified (`preimages.json`) |
+| `md4-g45w-roll-1` | `rolling_with_feedforward` | `867408a84b60e461f1dd1d7347de2564` | `8.557 B` | **319.976** | Verified (`preimages.json`) |
+
+- **All `N = 45` targets (`1` canonical + `4` random across both conventions):** **5 / 5 (100%)**, `18.06 s` min, **`132.92 s` median**, `167.49 s` mean, `333.07 s` max.

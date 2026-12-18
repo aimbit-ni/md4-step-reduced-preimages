@@ -159,6 +159,73 @@ Q0 = b0 (= IV_B), Q2 = 0, Q3 = ~0, Q4 = ~0, Q6 = 0, Q7 = ~0, Q8 = ~0, Q11 = ~0, 
    `(W13 >> 24) == 0x80` (`1/256`), and verifies step `1` (`35.645 s` at `6.15B/s` on 8T;
    `82.314 s` at `5.40B/s` on 6T).
 
+### N40–N44 1-Block Unpadded Compression: Round-1 Family `G44W` (`solver/md4_g44w.c`, `91.67%`)
+Shifting the free message column from `{W1, W5, W9, W13}` (`G40W`) to `{W3, W7, W11, W15}`
+via 11 Round-1 bindings yields exact `$2^{32.0}$` compression preimages up to
+**44 steps (91.67% of 48-step MD4)**:
+
+```text
+Q0 = ~0, Q1 = Q2 = 0,
+Q4 = 0,  Q5 = ~0, Q6 = ~0,
+Q8 = 0,  Q9 = ~0, Q10 = ~0,
+Q12 = 0, Q13 = ~0
+```
+
+1. **11 fixed message words:** Independent of `Q3, Q7, Q11`, these bindings fix
+   `{W0, W1, W2, W4, W5, W6, W8, W9, W10, W12, W13}` as constants (`W0 = 0`, `W1 = 1`,
+   `W2 = 0x77777779`, `W4 = 1`, `W5 = ~0`, `W6 = ~0`, `W8 = 1`, `W9 = 1`, `W10 = 0`,
+   `W12 = 1`, `W13 = 1`).
+2. **Deterministic Round-3 backward peel across steps `43..40`:** Because Round-3 steps
+   `40, 41, 42, 43` consume `{W1, W9, W5, W13}` — all four already fixed — any target for
+   `N in {40, 41, 42, 43, 44}` peels backward deterministically to `(Q36, Q37, Q38, Q39)`.
+3. **Outer `Q14` + inner 4-lane NEON `Q15` sweep (`$2^{32.0}$` work, zero subsolvers):**
+   - Picking `Q14` fixes `W14 = ROTR(Q14, 11) + 1` (since `Q10 = ~0` and `IF(~0, 0, Q11) = 0`)
+     and peels steps `39..32` backward to `Q35..Q28`.
+   - Sweeping `Q15` evaluates Round-2 steps `16..27` forward to `Q16..Q27`, solves
+     `(W3, W7, W11, W15_31)` from steps `28..31`, recovers `(Q3, Q7, Q11)` from Round-1 steps
+     `3, 7, 11`, and checks the single 32-bit closing equation
+     `W15_31 == ROTR(Q15, 19) - Q11 - Q14`.
+   - On Apple M1 Max (8T, 4-lane ARM64 NEON), `solver/md4_g44w.c` runs at `1.02–1.40 B/s`
+     and solves `N = 44` random targets in **`0.356–3.325 s`** (`physical_no_feedforward`)
+     and **`0.997–7.041 s`** (`rolling_with_feedforward`).
+   - Step `44` (`N = 45`) introduces `W3`, which first touches the free column `{3, 7, 11, 15}`.
+
+### N45 1-Block Unpadded Compression: Step-28 Decoupled Meet-in-the-Middle `G45W-MITM` (`solver/md4_g45w.c`, `93.75%`)
+At **45 steps (93.75% of 48-step MD4)**, the construction retains the 11 Round-1 bindings of `G44W`, fixes outer `Q14` (`W14 = ROTR(Q14, 11) + 1`), and decouples Round 2 and Round 3 across step `28`:
+
+1. **Backward side (`W3 in [0, 2^32)`, zero `Q15` dependence):** Step `44` uses `W3`, giving
+   `Q40 = C40_base - W3` (where `C40_base = ROTR(Q44, 3) - H(Q43, Q42, Q41) - K3`). Because all 12
+   words consumed by steps `43..32` are already fixed constants, peeling backward yields `(Q31, Q30, Q29, Q28)`
+   and the backward MITM key `LHS(W3) = ROTR(Q28(W3), 3) - W3`.
+2. **Forward side (`Q15 in [0, 2^32)`, zero `W3` / zero target dependence):** Steps `16..27` depend
+   only on fixed words and `Q15`, yielding `(Q24, Q25, Q26, Q27)` and the forward MITM key
+   `RHS(Q15) = Q24(Q15) + MAJ(Q27(Q15), Q26(Q15), Q25(Q15)) + K2`.
+3. **Exact step-28 join & closing check:** Step `28` (`W3_28 == W3`) decouples with zero cross terms
+   as `LHS(W3) == RHS(Q15)`. A pre-allocated flat-slab L2-resident bucketed MITM (`8` slices, `~10.0 GB` RAM)
+   joins `LHS(W3) == RHS(Q15)` (`~2^32` exact matches per `Q14` round = `~1.0` expected preimage/round,
+   `~27.5 M` matches/s on 8T M1 Max NEON), solves `(W7, W11, W15)` from steps `29..31`, recovers `(Q3, Q7, Q11)`
+   from Round-1 steps `3, 7, 11`, and checks the single 32-bit closing equation `W15 == ROTR(Q15, 19) - Q11 - Q14`.
+   Works identically for both `physical_no_feedforward` and `rolling_with_feedforward` conventions.
+   Step `45` (`N = 46`) introduces `W11` alongside `W3`, coupling two free words into Round 3.
+
+### N40–N44 2-Block Padded Full Hash (119 bytes): `G44W-PAD` (`solver/md4_padded_n44.c`, `91.67%`)
+Adapting `G44W` to **119-byte two-block RFC 1320 padded full-hash MD4 up to 44 steps (91.67%)**:
+
+1. **Single-bit `Q13` shift for exact RFC 1320 padding:** In Block 2 (`M2`), replacing `Q13 = ~0` with
+   `Q13 = ROTL(0x7FFFFFFF, 7) = 0xFFFFFFBF` (`~Q13 = 0x00000040`, single zero bit 6) and
+   `Q14 = ROTL(951, 11) = 0x001db800` fixes 10 message words identically:
+   `W4=1, W5=~0, W6=~0, W8=1, W9=1, W10=0, W12=1`, `W13 = 0x80000001` (exact `0x80` byte at `M2[55]`),
+   `W14 = 952` (exact `119 * 8` bit length), and `W15 = 0`, holding identically whenever `(Q11 & 0x40) == 0`
+   (`50%` density, pre-filtered directly when enumerating `Q15`).
+2. **1-parameter FreeCV + bucketed MITM at `Q27` (Phase 1, Block 2):** Fixing `(w0, w1, w2)` parameterizes
+   `CV1(b0) = (a0, b0, c0, d0)` by a single 32-bit word `b0`: `d0 = -w1 - b0`, `c0 = -w2 - b0`,
+   `a0 = ~0 - w0 - F(b0, c0, d0)`. The forward chain `Q15 -> Q16..Q27_fwd` (`2^31` valid `Q15`) and the
+   backward chain `b0 -> Q43..Q28 -> Q27_bwd` (`2^32` values of `b0`, using `W15 = 0` at step `31`)
+   decouple completely at `Q27`. Bucketed L2-resident MITM joins `Q27_fwd == Q27_bwd`, reconstructs
+   `(W11, W7, W3)` from steps `30, 29, 28`, and verifies the single closing equation `Q3 -> Q7 -> Q11 == Q11(Q15)`.
+3. **Block 1 inversion (Phase 2, `IV -> CV1`):** Standard `G44W` (`2^{32.0}` 4-lane NEON sweep, `1.6–11.3 s` on 8T)
+   solves unpadded 44-step `MD4_44_rolling(IV, M1) == CV1`, yielding a complete 119-byte RFC 1320 preimage.
+
 ### N35 Padded Full Hash (119 bytes, 2 blocks)
 Using a two-block Merkle–Damgård strategy (119-byte message so block 2 carries
 `0x80`, zeros, and the 64-bit little-endian bit length `952 = 0x3b8`):

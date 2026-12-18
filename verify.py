@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify preimages of step-reduced MD4 (17 to 40 steps compression, 35 and 40 steps padded).
+"""Verify preimages of step-reduced MD4 (17 to 45 steps compression, 35, 40, and 44 steps padded).
 
 Implements RFC 1320 MD4 from scratch using only the Python 3 standard library.
 
@@ -146,7 +146,7 @@ def self_test() -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Verify preimages of step-reduced MD4 (17 to 40 steps compression, 35 and 40 steps padded).")
+    ap = argparse.ArgumentParser(description="Verify preimages of step-reduced MD4 (17 to 45 steps compression, 35, 40, and 44 steps padded).")
     ap.add_argument("--block", help="check a single 64-byte raw block (128 hex chars)")
     ap.add_argument("--message", help="check a single padded message (hex)")
     ap.add_argument("--steps", type=int, help="number of steps (0..48)")
@@ -185,23 +185,28 @@ def main() -> int:
     for idx, e in enumerate(entries):
         steps = e["steps"]
         conv = e["convention"]
-        assert conv == "physical_no_feedforward", f"unexpected convention {conv}"
+        assert conv in ("physical_no_feedforward", "rolling_with_feedforward"), f"unexpected convention {conv}"
+        fn = (
+            (lambda b, s: md4_compress_physical(b, s, feed_forward=False))
+            if conv == "physical_no_feedforward"
+            else (lambda b, s: md4_compress_rolling(b, s, feed_forward=True))
+        )
         block = bytes.fromhex(e["block_hex"])
         assert len(block) == 64
-        out = md4_compress_physical(block, steps, feed_forward=False).hex()
+        out = fn(block, steps).hex()
         hit = out == e["target_hex"]
         flipped = bytes([block[0] ^ 1]) + block[1:]
         ctrl_step = any(
-            md4_compress_physical(block, n, feed_forward=False).hex() == e["target_hex"]
+            fn(block, n).hex() == e["target_hex"]
             for n in (steps - 1, steps + 1)
         )
-        ctrl_bit = md4_compress_physical(flipped, steps, feed_forward=False).hex() == e["target_hex"]
+        ctrl_bit = fn(flipped, steps).hex() == e["target_hex"]
         passed = hit and not ctrl_step and not ctrl_bit
         ok_comp += int(passed)
-        print(f"compress[{idx:02d}] steps={steps}  target={e['target_hex']}  output={out}  "
+        print(f"compress[{idx:02d}] steps={steps}  conv={conv[:4]}  target={e['target_hex']}  output={out}  "
               f"neg(N+-1,1bit)={'OK' if not (ctrl_step or ctrl_bit) else 'FAIL'}  "
               f"{'OK' if passed else 'FAIL'}")
-    print(f"{ok_comp}/{len(entries)} compression-function preimages verified (physical_no_feedforward)")
+    print(f"{ok_comp}/{len(entries)} compression-function preimages verified")
 
     padded = json.loads((root / "padded_preimages.json").read_text())
     ok_pad = 0

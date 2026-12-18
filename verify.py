@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify preimages of step-reduced MD4 (17 to 39 steps compression, 35 steps padded).
+"""Verify preimages of step-reduced MD4 (17 to 40 steps compression, 35 and 40 steps padded).
 
 Implements RFC 1320 MD4 from scratch using only the Python 3 standard library.
 
@@ -146,7 +146,7 @@ def self_test() -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Verify preimages of step-reduced MD4 (17 to 39 steps compression, 35 steps padded).")
+    ap = argparse.ArgumentParser(description="Verify preimages of step-reduced MD4 (17 to 40 steps compression, 35 and 40 steps padded).")
     ap.add_argument("--block", help="check a single 64-byte raw block (128 hex chars)")
     ap.add_argument("--message", help="check a single padded message (hex)")
     ap.add_argument("--steps", type=int, help="number of steps (0..48)")

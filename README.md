@@ -1,20 +1,27 @@
 # Preimages for Step-Reduced MD4
 
-Verified preimages for step-reduced MD4 across three distinct settings:
-1. **1-block unpadded compression (`md4-compress`, 64 B):** 17–45 steps (93.75% of 48 steps).
-2. **1-block padded full hash (`padded_full_hash`, 55 B, RFC 1320):** 40 steps (83.33% of 48 steps).
-3. **2-block padded full hash (`padded_full_hash`, 119 B, RFC 1320):** 35, 40, 44, and 45 steps (93.75% of 48 steps).
+Verified preimages and portable C11/NEON CPU solvers (Linux `x86_64` / `arm64`, macOS, Windows WSL2) for step-reduced MD4 across three distinct settings:
 
-Included are standalone portable C11/NEON solvers for arbitrary targets and a zero-dependency Python 3 verifier:
+1. **1-block unpadded compression (`md4-compress`, 64 B):** 17–45 steps (**93.75%** of 48 steps).
+2. **1-block padded full hash (`padded_full_hash`, 55 B, RFC 1320):** 40 steps (**83.33%** of 48 steps).
+3. **2-block padded full hash (`padded_full_hash`, 119 B, RFC 1320):** 35, 40, 44, and 45 steps (**93.75%** of 48 steps).
+
+## Quickstart (Verify & Solve Live on Your Own Target)
+
+Requires only `python3` (standard library) and a C11 compiler (`cc`, `gcc`, or `clang`). `solve.py` compiles into `/tmp` (never writing binaries into the repo) and verifies every recovered preimage against `verify.py` (`N ± 1` and 1-bit-flip negative controls).
 
 ```bash
-python3 verify.py
+# Verify all 7 RFC 1320 Appendix A.5 vectors + all 57 stored preimages (< 0.1 s)
+python3 -B verify.py
+
+# Solve LIVE on your own string or fresh OS randomness
+python3 -B solve.py --steps 44 --target-text "your-own-test-2026"             # 44/48 compression (~2 s, 8T)
+python3 -B solve.py --steps 39 --random --mode physical                       # 39/48 compression (~4 s, 8T)
+python3 -B solve.py --setting 1blk-padded --steps 40 --target-text "my-test"  # 40/48 55 B padded full hash
+python3 -B solve.py --setting 2blk-padded --steps 44 --target-text "my-test"  # 44/48 119 B padded full hash
 ```
 
-`verify.py` self-tests against all **7 RFC 1320 Appendix A.5 test vectors** at 48 steps,
-verifies all **45 compression-function preimages** in [`preimages.json`](preimages.json)
-and all **12 padded full-hash preimages** in [`padded_preimages.json`](padded_preimages.json)
-(**57/57 total**), and checks `N ± 1` step and 1-bit-flip negative controls for every entry.
+`verify.py` self-tests against all **7 RFC 1320 Appendix A.5 test vectors** at 48 steps, verifies all **45 compression-function preimages** in [`preimages.json`](preimages.json) and all **12 padded full-hash preimages** in [`padded_preimages.json`](padded_preimages.json) (**57/57 total**), and checks `N ± 1` step and 1-bit-flip negative controls for every entry.
 
 ## Summary of Results
 
@@ -68,12 +75,14 @@ Notes on runtime and reproducibility:
 
 ## Standalone C11 Solvers (N32, N33, N35, N36–N45)
 
-[`solve.py`](solve.py) compiles [`solver/`](solver/) automatically (`-O3 -Wall -Wextra -Wpedantic -std=c11 -pthread`, zero external dependencies) and verifies every recovered block against [`verify.py`](verify.py) (including `N ± 1` and 1-bit-flip negative controls; `--mode physical|rolling` is supported for `N = 36..39`):
+[`solve.py`](solve.py) compiles [`solver/`](solver/) automatically on Linux (`x86_64` / `arm64`, GCC/Clang) and macOS (`-O3 -std=c11 -pthread`, zero external dependencies) and verifies every recovered block or padded message against [`verify.py`](verify.py) (including `N ± 1` and 1-bit-flip negative controls). Pass any raw 32-hex digest, `--target-text "your string"`, or `--random`:
 
 ```bash
+python3 solve.py --steps 44 --target-text "your-own-test-2026"             # live 44-step compression on your own target
+python3 solve.py --steps 39 --random --mode physical                       # live 39-step compression on fresh random target
+python3 solve.py --setting 1blk-padded --steps 40 --target-text "my-test"  # live 40-step 55 B padded full hash
+python3 solve.py --setting 2blk-padded --steps 44 --target-text "my-test"  # live 44-step 119 B padded full hash
 python3 solve.py --steps 32 3758cdda792621e95566ba7ee1d2ca9c
-python3 solve.py --steps 33 9aa0e6df37a5442955216c1136adf830
-python3 solve.py --steps 35 3654c3f2f541d348b892b58fafbd8b52
 python3 solve.py --steps 39 b72233e2e8acad8cfef6ea69f736b5e0 --mode physical
 ```
 
@@ -144,16 +153,20 @@ declared convention.
 
 ## Files
 
-- [`verify.py`](verify.py) — zero-dependency RFC 1320 MD4 verifier + negative controls
-- [`solve.py`](solve.py) — CLI wrapper for the standalone N32/N33/N35 and N36–N39 C11 solvers with reference verification
-- [`solver/`](solver/) — standalone portable C11/NEON solvers (`Makefile`, `main.c`, `md4_ref.c`, `solver_n{32,33,35}.c`, `solver_n36_39.c`, `md4_n40.c`, `md4_g44w.c`, `md4_padded_n44.c`, `md4_g45w.c`, `md4_padded_n45.c`)
+- [`verify.py`](verify.py) — zero-dependency RFC 1320 MD4 verifier + negative controls (57/57 preimages)
+- [`solve.py`](solve.py) — unified live arbitrary-target CLI wrapper (`N = 32..45`, `compress`, `1blk-padded`, `2blk-padded`; compiles into `/tmp` and verifies via `verify.py`)
+- [`solver/`](solver/) — standalone portable C11/NEON solvers (`Makefile`, `main.c`, `md4_ref.c`, `solver_n{32,33,35}.c`, `solver_n36_39.c`, `md4_n40.c`, `md4_1blk_padded_n40.c`, `md4_g44w.c`, `md4_padded_n44.c`, `md4_g45w.c`, `md4_padded_n45.c`)
 - [`logs/BENCHMARKS.md`](logs/BENCHMARKS.md) — reproducible timings, throughput, and algebraic summary
 - [`preimages.json`](preimages.json) — 45 verified 1-block unpadded compression preimages (N17–N45)
-- [`padded_preimages.json`](padded_preimages.json) — 9 verified 2-block padded (119 B) preimages (N35, N40, N44, N45)
+- [`padded_preimages.json`](padded_preimages.json) — 12 verified padded full-hash preimages (3 × 1-block 55 B at N40 + 9 × 2-block 119 B at N35, N40, N44, N45)
 - [`genomes/`](genomes/) — binding genomes for N32–N35 compression
 - [`METHOD.md`](METHOD.md) — algebraic derivation and method description
 - [`CITATION.cff`](CITATION.cff) — citation metadata
 - [`LICENSE`](LICENSE) — MIT License (Nikolaos Ioannidis)
+
+## Related Repositories
+
+- [`aimbit-ni/step-reduced-hash-preimages`](https://github.com/aimbit-ni/step-reduced-hash-preimages) — unified 44-family archive (512 verified preimages, 65 live solvers, single-file `mini_verify.py`)
 
 ## Citation
 

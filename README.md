@@ -11,7 +11,7 @@ Verified preimages and portable C11/NEON CPU solvers (Linux `x86_64` / `arm64`, 
 Requires only `python3` (standard library) and a C11 compiler (`cc`, `gcc`, or `clang`). `solve.py` compiles into `/tmp` (never writing binaries into the repo) and verifies every recovered preimage against `verify.py` (`N ± 1` and 1-bit-flip negative controls).
 
 ```bash
-# Verify all 7 RFC 1320 Appendix A.5 vectors + all 57 stored preimages (< 0.1 s)
+# Verify all 7 RFC 1320 Appendix A.5 vectors + all 89 stored preimages (< 0.1 s)
 python3 -B verify.py
 
 # Solve LIVE on your own string or fresh OS randomness
@@ -21,7 +21,7 @@ python3 -B solve.py --setting 1blk-padded --steps 40 --target-text "my-test"  # 
 python3 -B solve.py --setting 2blk-padded --steps 44 --target-text "my-test"  # 44/48 119 B padded full hash
 ```
 
-`verify.py` self-tests against all **7 RFC 1320 Appendix A.5 test vectors** at 48 steps, verifies all **45 compression-function preimages** in [`preimages.json`](preimages.json) and all **12 padded full-hash preimages** in [`padded_preimages.json`](padded_preimages.json) (**57/57 total**), and checks `N ± 1` step and 1-bit-flip negative controls for every entry.
+`verify.py` self-tests against all **7 RFC 1320 Appendix A.5 test vectors** at 48 steps, verifies all **77 compression-function preimages** in [`preimages.json`](preimages.json) (covering every single step `N = 17..45`, with zero SAT at `N >= 32`) and all **12 padded full-hash preimages** in [`padded_preimages.json`](padded_preimages.json) (**89/89 total**), and checks `N ± 1` step and 1-bit-flip negative controls for every entry.
 
 ## Summary of Results
 
@@ -39,13 +39,14 @@ and rolling register layouts coincide).
 | 31 | 1 | 1 | Reachable (`seed=20260830`) | 15-pivot Q-state AIG bit-lift (Kissat 4.0.4) |
 | **32** | **3 / 3** | 5 | Uniform 128-bit (`Random(202609270432 + 1000*t)`) | Register group `Q12..26 = Q28` + exact 1-word sweep (`Q27`) |
 | **33** | 1 | 5 | Uniform 128-bit (`Random(202609270833)`) | Register group `Q12..26 = Q29` + exact 1-word sweep (`Q27`) |
-| **34** | 1 | 1 | Uniform 128-bit (`Random(202609270834)`) | Register group `Q12..26 = Q31` + 4-word reduced CNF (CaDiCaL) |
+| **34** | **9 / 9** (`5` phys + `4` roll) | **9** | Uniform 128-bit (`Random(202609270834)` + `zero` + `SHA-256`) | Register group `Q12..26 = Q31 / v` + exact 1-word sweep (`Q27`, `solver/md4_n34.c`, zero SAT, `0.47 s` med 8T) |
 | **35** | 1 | 1 | Uniform 128-bit (`Random(202609270835)`) | `Q12..25 = 0`, `Q26 = 0x729b05a0` + exact 1-word sweep (`Q27`) |
 | **36** | 1 | 1 | Uniform 128-bit (`Random(202609270836)`) | Shifted group `M+4 = c` (`Q16..30 = 0x00000001`) + borrow bit-DP (`Q31` sweep) |
 | **37** | 1 | 1 | Uniform 128-bit (`Random(202609270837)`) | Shifted group `M+4 = c` (`Q16..30 = 0x00000001`) + borrow bit-DP (`Q31` sweep) |
 | **38** | 1 | 1 | Uniform 128-bit (`Random(202609270838)`) | Shifted group `M+4 = c` (`Q16..30 = 0x3c6ef373`) + borrow bit-DP (`Q31` sweep) |
-| **39** | **20 / 20** (+1 seeded) | 1 | Uniform 128-bit (`Random(202609270839)`, 20 random `Random(202612130039 + i)`) | Shifted group `M+4 = c` + 5-step Kogge–Stone borrow bit-DP (`Q31` sweep, NEON) |
+| **39** | **20 / 20** (+1 seeded) | 1 | Uniform 128-bit (`Random(202609270839)`, 20 random `Random(202612130039 + i)`) | Shifted group `M+4 = c` + minimized 5-step Kogge–Stone borrow bit-DP (`Q31` sweep, NEON) |
 | **40** | **4 / 4** (+9 `rolling_with_feedforward`) | **4** | Random `SHA-256`-derived 128-bit (`md4-phys-n40-0..3`) | Round-1 10-binding family `G40W` (`solver/md4_n40.c`, $2^{32.0}$ sweep, `0.025–4.740 s` 8T) |
+| **41–43** | **24 / 24** (`4` phys + `4` roll per `N`) | **24** | Canonical zero + random `SHA-256` (`md4-{phys,roll}-n{41..43}-0..2`) | Round-1 11-binding family `G44W` (`solver/md4_g44w.c`, NEON, $2^{32.0}$ sweep, `1.21–3.00 s` med 8T) |
 | **44** | **5 / 5** (+5 `rolling_with_feedforward`) | **5** | Canonical zero + 4 random `SHA-256` (`md4_44_phys_target_1..4`) | Round-1 11-binding family `G44W` (`solver/md4_g44w.c`, NEON, $2^{32.0}$ sweep, `0.356–3.325 s` 8T) |
 | **45** | **5 / 5** (`3` phys + `2` roll) | **5** | Canonical zero + 4 random `SHA-256` (`md4-g45w-{phys,roll}-{0,1}`) | `G45W-MITM` step-28 bucketed MITM (`solver/md4_g45w.c`, NEON, `18.06–333.07 s` 8T) |
 
@@ -53,7 +54,7 @@ Notes on runtime and reproducibility:
 - Original discovery runs (2026-09-27, 1 thread on Intel Xeon E5-2650 v2): N32 11.9–12.2 s per target (full $2^{32}$ domain), N33 20.87 s, N34 3.52 s SAT (0.42 s encode), N35 27.52 s (full $2^{32}$ domain).
 - Local reproduction on Apple Silicon (1 thread, original generated C): N32 6.7–7.1 s per target, N33 17.9 s, N34 48.2 s (CaDiCaL 1.5.3), N35 28.5 s.
 - Portable C11 solvers in [`solver/`](solver/) on Apple M1 Max:
-  - **N32, N33, N35** (`md4_solve`, full $2^{32}$ domain): N32 4.38 s (1T) / 0.70 s (10T), N33 7.39 s (1T) / 1.40 s (10T), N35 11.65 s (1T) / 2.14 s (10T).
+  - **N32, N33, N34, N35** (`md4_solve` & `solver/md4_n34.c`, full $2^{32}$ domain, zero SAT): N32 4.38 s (1T) / 0.70 s (10T), N33 7.39 s (1T) / 1.40 s (10T), N34 6.92 s (1T) / 1.02 s (10T; `0.47 s` phys / `1.05 s` roll med on 8T), N35 11.65 s (1T) / 2.14 s (10T).
   - **N36–N39** (`solver/solver_n36_39.c`, ARM64 NEON): `preimages.json` hits solved in **6.21 s – 56.09 s** (4T), and a **20-target random N39 benchmark** solved **20/20 (100%)** on 8T in **4.56 s median / 5.96 s mean / 28.55 s max** (`422 M–738 M Q31/s`; `31.62 s` median on 5 targets at 1T).
   - **N40 compression** (`solver/md4_n40.c`, `G40W`, $2^{32.0}$ work): **4/4** random `physical_no_feedforward` targets solved on Apple M1 Max 8T in **`0.025 s, 1.699 s, 2.984 s, 4.740 s`** (plus 9/9 `rolling_with_feedforward` targets in `1.2–15.9 s`, `4.26 s` median on 4T).
   - **N40–N44 compression** (`solver/md4_g44w.c`, `G44W`, 4-lane NEON, $2^{32.0}$ work): **4/4** random `physical_no_feedforward` targets at `N = 44` (**91.67%**) solved on Apple M1 Max 8T in **`0.356 s, 2.214 s, 2.216 s, 3.325 s`** (`2.215 s` median, `1.31–1.40 B/s`), plus **4/4** random `rolling_with_feedforward` targets in **`0.997 s, 1.338 s, 3.080 s, 7.041 s`** (`2.209 s` median, `1.02–1.17 B/s`) and canonical all-zero targets in both modes.
@@ -73,7 +74,7 @@ Notes on runtime and reproducibility:
 | **This repository (`md4_g44w.c`)** | **44** | Round-1 11-binding family `G44W` ($2^{32.0}$ sweep, C11 + NEON, M1 Max 8T) | 4 random 128-bit (`phys`) | **100% (4/4)** | **2.03 s mean / 2.21 s median** | **3.33 s** |
 | **This repository (`md4_g45w.c`)** | **45** | `G45W-MITM` step-28 bucketed MITM (C11 + NEON, M1 Max 8T) | 5 (`1` zero + `4` random) | **100% (5/5)** | **167.5 s mean / 132.9 s median** | **333.1 s** |
 
-## Standalone C11 Solvers (N32, N33, N35, N36–N45)
+## Standalone C11 Solvers (N32–N45)
 
 [`solve.py`](solve.py) compiles [`solver/`](solver/) automatically on Linux (`x86_64` / `arm64`, GCC/Clang) and macOS (`-O3 -std=c11 -pthread`, zero external dependencies) and verifies every recovered block or padded message against [`verify.py`](verify.py) (including `N ± 1` and 1-bit-flip negative controls). Pass any raw 32-hex digest, `--target-text "your string"`, or `--random`:
 
@@ -153,11 +154,11 @@ declared convention.
 
 ## Files
 
-- [`verify.py`](verify.py) — zero-dependency RFC 1320 MD4 verifier + negative controls (57/57 preimages)
+- [`verify.py`](verify.py) — zero-dependency RFC 1320 MD4 verifier + negative controls (89/89 preimages)
 - [`solve.py`](solve.py) — unified live arbitrary-target CLI wrapper (`N = 32..45`, `compress`, `1blk-padded`, `2blk-padded`; compiles into `/tmp` and verifies via `verify.py`)
-- [`solver/`](solver/) — standalone portable C11/NEON solvers (`Makefile`, `main.c`, `md4_ref.c`, `solver_n{32,33,35}.c`, `solver_n36_39.c`, `md4_n40.c`, `md4_1blk_padded_n40.c`, `md4_g44w.c`, `md4_padded_n44.c`, `md4_g45w.c`, `md4_padded_n45.c`)
+- [`solver/`](solver/) — standalone portable C11/NEON solvers (`Makefile`, `main.c`, `md4_ref.c`, `solver_n{32,33,35}.c`, `md4_n34.c`, `solver_n36_39.c`, `md4_n40.c`, `md4_1blk_padded_n40.c`, `md4_g44w.c`, `md4_padded_n44.c`, `md4_g45w.c`, `md4_padded_n45.c`)
 - [`logs/BENCHMARKS.md`](logs/BENCHMARKS.md) — reproducible timings, throughput, and algebraic summary
-- [`preimages.json`](preimages.json) — 45 verified 1-block unpadded compression preimages (N17–N45)
+- [`preimages.json`](preimages.json) — 77 verified 1-block unpadded compression preimages (N17–N45, zero SAT at N32–N45)
 - [`padded_preimages.json`](padded_preimages.json) — 12 verified padded full-hash preimages (3 × 1-block 55 B at N40 + 9 × 2-block 119 B at N35, N40, N44, N45)
 - [`genomes/`](genomes/) — binding genomes for N32–N35 compression
 - [`METHOD.md`](METHOD.md) — algebraic derivation and method description
@@ -166,7 +167,7 @@ declared convention.
 
 ## Related Repositories
 
-- [`aimbit-ni/step-reduced-hash-preimages`](https://github.com/aimbit-ni/step-reduced-hash-preimages) — unified 44-family archive (512 verified preimages, 65 live solvers, single-file `mini_verify.py`)
+- [`aimbit-ni/step-reduced-hash-preimages`](https://github.com/aimbit-ni/step-reduced-hash-preimages) — unified 44-family archive (606 verified preimages, 80 live solvers, single-file `mini_verify.py`)
 
 ## Citation
 
